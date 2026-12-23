@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="de">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Virtual User AI · Offline Wizard</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:1rem/1.5 system-ui,sans-serif;background:#f4f6fa;color:#17233a}
+main{max-width:980px;margin:auto;padding:1.2rem}section{background:white;border:1px solid #bdc9d7;border-radius:12px;padding:1rem;margin:1rem 0}
+h1{font-size:1.65rem;margin:0}h2{font-size:1.2rem;margin:.15rem 0 .75rem}.status{background:#e8f4ec;padding:.6rem;border-radius:6px;color:#163f29;font-weight:600}
+button,input,textarea,select{font:inherit;padding:.65rem;border:1px solid #63758a;border-radius:6px;color:inherit;background:white}
+button{cursor:pointer;background:#183c70;color:white}button:disabled{opacity:.55;cursor:wait}button.secondary{color:#19385c;background:#eef3f8}button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid #af5b0d;outline-offset:2px}
+textarea{width:100%;min-height:84px;resize:vertical}pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.45;font:inherit}
+#messages{min-height:8rem;max-height:52vh;overflow:auto;display:flex;flex-direction:column;gap:.7rem}.bubble{padding:.75rem;border-radius:10px;background:#eef2f8;white-space:pre-wrap;overflow-wrap:anywhere}
+.user{background:#dae8f8;align-self:flex-end}.src{font-size:.92rem;margin:.5rem 0 0;padding:.6rem;border-left:3px solid #47729f;background:#fff;white-space:pre-wrap;overflow-wrap:anywhere}
+label{display:block;font-weight:600}select,input{width:100%}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:.8rem}small{color:#41526a}.actions{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.7rem}
+</style></head>
+<body><main><h1>Virtual User AI · Offline-Wizard</h1>
+<p class="status">Lokaler Modus. Keine Meeting-Teilnahme, Cloud-API oder automatische Internet-Downloads.</p>
+<section><h2>1. Systemprüfung und Wissensbasis</h2><div id="state" role="status">Wird geprüft…</div>
+<pre id="details"></pre><p>Lege Dokumente im angezeigten Wissensbasis-Ordner ab. Die Suche liest die Dateien bei jeder Frage neu. Textfundstellen sind keine Modellantwort.</p>
+<div class="actions"><button id="refresh" class="secondary">Neu prüfen</button><button id="stop" class="secondary">Sitzung beenden</button></div></section>
+<section><h2>2. Parametereinstellungen im Chat</h2><form id="settings"><div class="grid">
+<label>Modus<select id="mode"><option value="extract">Textfundstellen</option><option value="local">Lokales Sprachmodell</option></select></label>
+<label>Lokales Modell<select id="model"><option value="">Nicht ausgewählt</option></select></label>
+<label>Sprache<select id="language"><option value="de">Deutsch</option><option value="en">English</option><option value="ro">Română</option></select></label>
+<label>Temperatur<input id="temperature" type="number" min="0" max="1" step=".1"></label>
+<label>Antwort-Token<input id="max_tokens" type="number" min="32" max="1024"></label>
+<label>Kontext-Token<input id="context" type="number" min="2048" max="32768"></label>
+<label>CPU-Threads<input id="threads" type="number" min="1"></label>
+<label>Fundstellen<input id="sources" type="number" min="1" max="5"></label>
+</div><div class="actions"><button>Speichern</button></div></form><p><small>Alternativ per Chatbefehl: <code>/set temperature 0.2</code> oder <code>/help</code>.</small></p></section>
+<section><h2>3. Lokaler Chat</h2><div id="messages" role="log" aria-live="polite"></div><form id="chat"><label for="message">Frage oder Befehl</label><textarea id="message" maxlength="5000" required placeholder="Was steht in meinen Dokumenten über …?"></textarea><div class="actions"><button id="send">Nachricht senden</button></div></form></section></main>
+<script>
+const initialToken="__SESSION_TOKEN__", el=id=>document.getElementById(id);
+if(initialToken)sessionStorage.setItem("vuaSession",initialToken);
+const token=sessionStorage.getItem("vuaSession")||"";
+history.replaceState(null,"",location.pathname);
+let previousSettings={};
+async function api(path,data){
+ const response=await fetch(path,{method:data===undefined?"GET":"POST",headers:{"X-Session-Token":token,"Content-Type":"application/json"},body:data===undefined?undefined:JSON.stringify(data)});
+ const body=await response.json();if(!response.ok)throw Error(body.error||"Fehler");return body;
+}
+function bubble(text,kind=""){
+ const node=document.createElement("div");node.className="bubble "+kind;node.textContent=text;el("messages").append(node);node.scrollIntoView({block:"nearest"});return node;
+}
+async function status(){
+ const data=await api("/api/status");previousSettings=data.settings;
+ el("state").textContent=data.local_runtime_found&&data.models.length?"Lokale Modellressourcen gefunden. Inferenz noch nicht getestet.":"Textsuche bereit. Vollständige lokale KI benötigt Modell und Runtime.";
+ el("details").textContent=[data.os+" · "+data.architecture,"Python "+data.python+" · CPU: "+data.cpus+" · RAM: "+(data.ram_gib??"unbekannt")+" GiB · frei: "+data.free_gib+" GiB","Wissensbasis: "+data.knowledge+" ("+data.documents+" Dateien)","Protokoll: "+data.paths.log,...data.missing].join("\n");
+ el("model").replaceChildren(new Option("Nicht ausgewählt",""),...data.models.map(v=>new Option(v.name+" ("+v.gib+" GiB)",v.name)));
+ Object.entries(data.settings).forEach(([k,v])=>el(k).value=v);
+ el("threads").max=data.cpus||1;
+}
+let busy=false;function setBusy(value){busy=value;document.querySelectorAll("button").forEach(button=>button.disabled=value);}
+el("refresh").onclick=async()=>{if(busy)return;setBusy(true);try{await status()}catch(e){bubble(e.message)}finally{setBusy(false)}};
+el("settings").onsubmit=async ev=>{ev.preventDefault();if(busy)return;setBusy(true);try{
+ const keys=["model","temperature","context","max_tokens","threads","sources","language","mode"];
+ for(const key of keys){const value=el(key).value;if(String(previousSettings[key])!==value)await api("/api/settings",{key,value})}
+ await status();bubble("Einstellungen lokal gespeichert.");
+ }catch(e){bubble("Einstellung nicht gespeichert: "+e.message);try{await status()}catch{}}finally{setBusy(false)}};
+el("chat").onsubmit=async ev=>{ev.preventDefault();if(busy)return;const message=el("message").value.trim();if(!message)return;setBusy(true);bubble(message,"user");el("message").value="";
+ try{const data=await api("/api/chat",{message});const node=bubble(data.answer+"\nModus: "+data.mode);
+ for(const ref of data.sources||[]){const d=document.createElement("div");d.className="src";d.textContent="["+ref.id+"] "+ref.file+" · Textposition "+ref.offset+"\n"+ref.excerpt;node.append(d);}
+ if(data.warnings?.length){const w=document.createElement("small");w.textContent="\n"+data.warnings.join("\n");node.append(w)}
+ if(message.startsWith("/set "))await status();
+ }catch(e){bubble("Fehler: "+e.message)}finally{setBusy(false);el("message").focus()}};
+el("stop").onclick=async()=>{if(busy)return;setBusy(true);try{await api("/api/stop",{});el("state").textContent="Lokale Sitzung beendet.";bubble("Sitzung beendet. Dieses Fenster kann geschlossen werden.")}catch(e){bubble(e.message);setBusy(false)}};
+status().catch(e=>{el("state").textContent=e.message});
+</script></body></html>

@@ -94,3 +94,7 @@ Safety boundary:
 3. replace placeholders with concrete implementations incrementally
 4. keep continuous documentation synchronized with every import batch
 5. preserve core-vs-adapter separation and avoid architecture expansion beyond v1
+
+## Offline installation wizard (review draft)
+
+Windows, macOS and Linux launchers provide a local setup and a chat with document grounding. See [Offline-Wizard](docs/offline-wizard.md) for the OS/resource checks, offline package layout, local settings, limitations and acceptance tests. The external meeting adapters remain separate; this entry point does not join any meetings. Real model inference requires a pre-supplied local llama.cpp binary and GGUF model.

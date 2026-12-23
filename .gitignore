@@ -4,3 +4,7 @@ __pycache__/
 .venv/
 .env
 .DS_Store
+
+# Local-only resources, knowledge, model files and diagnostics
+offline-data/
+offline-pack/
