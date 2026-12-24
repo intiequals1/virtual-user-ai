@@ -157,3 +157,34 @@ ist ausdrücklich **keine** erfolgreiche lokale Modellinferenz.
 - CLI-Vertrag simuliert; keine echten GGUF-Dateien oder llama.cpp-Binaries
   vorhanden. Windows/macOS-Start und vollständig netzgetrennte Installation
   stehen zur Abnahme aus. Keine Aussage zu einem produktiven Rollout.
+
+## Native portable Testpakete · 24.12.2026
+
+Der Entwurf umfasst nun zusätzlich einen getrennten Build auf einem **Online-Buildrechner**. Der fertige Zielordner enthält den nativen Starter samt eingebetteter Python-Laufzeit/PDF-Parser, llama.cpp CPU-Binary mit Bibliotheken und ein kleines lokales GGUF-Testmodell. Der Zielcomputer benötigt keine Python-Installation, keine pip-Abhängigkeiten, keine API-Keys, keine Downloads, keine Administratorrechte. Der gesamte Ordner muss vollständig entpackt und schreibbar sein; allein die EXE ohne ihre mitgelieferten Ressourcen reicht nicht aus.
+
+| Ziel (Testmatrix) | Einmalig vollständig entpacken; danach starten |
+|---|---|
+| Windows x64 | `VirtualUserAI.exe` |
+| macOS Apple Silicon | `VirtualUserAI.app` |
+| Linux x86_64 | ausführbare Datei `VirtualUserAI` |
+
+Die App startet den schon vorhandenen lokalen Wizard im Systembrowser (127.0.0.1). `offline-data/knowledge`, Einstellungen, Diagnose und Logs werden beim ersten Start direkt neben der EXE bzw. der macOS-App erstellt; bestehende Nutzerdokumente werden nicht überschrieben. `--check` ist ein optionaler Diagnosestart und schreibt zusätzlich `offline-data/logs/check.json`. Bei macOS das gesamte Paket in einem schreibbaren Ordner belassen, nicht nur die `.app` herauskopieren. Die App besitzt derzeit keine nachgewiesene notarisierten/veröffentlichten Herstellersignatur. Keine OS-Schutzmechanismen umgehen. Linux-Kompatibilität hängt insbesondere von glibc/CPU ab; weitere Architekturvarianten sind im Ressourcenmanifest möglich, aber nicht mit dieser 3er-Matrix abgenommen.
+
+### Ressourcen und Provenienz
+
+- Buildzeit Python 3.12, PyInstaller 6.22.3 und pypdf 7.4.2 (weitere aufgelöste Abhängigkeiten im Buildprotokoll/`licenses/build-dependencies.txt`). Das Buildskript verwendet offizielle Downloadquellen, eine feste llama.cpp-Version `b9717` mit SHA-256 je OS/Architektur und das fest gepinnte [Qwen3-0.6B Q4_K_M GGUF des Modellherstellers](https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/blob/8e42d41f70cb6c571f58c3f31bd9287b372d97cc/Qwen3-0.6B-Q4_K_M.gguf) (~397 MB, Apache-2.0). Das kleine Modell dient der ressourcenschonenden technischen Erprobung, nicht einem Qualitätsversprechen. Der Download findet ausschließlich beim Build statt. Modell, Laufzeit und Paketdateien werden nicht in Git eingecheckt. Lizenzdateien und Modellkarte liegen bei.
+- `offline-pack/bundle-manifest.json` bindet Plattform, Laufzeit und Modell an konkrete Dateigrößen/Hashes. Beim ersten Start prüft der Wizard alle manifestierten Ressourcendateien; beschädigte oder unerwartet zusätzliche Runtime-Dateien sperren die lokale Inferenz. Die Hashprüfung weist Integrität gegenüber dem gelieferten Manifest nach, ist keine Signatur oder Echtheitsgarantie gegen gleichzeitige Manipulation von Manifest und Dateien. Mit intaktem Bündel wird beim ersten Start das Testmodell gewählt. Vorhandene Settings bleiben erhalten. Selbst bereitgestellte GGUF-Modelle sind getrennt und nicht automatisch als geprüft gekennzeichnet.
+- Realer Test der Vorgängerversion mit b9717: CLI gab neben der korrekten Antwort auch das Startbanner, den Prompt und technische Ausgabe zurück. Korrigiert: nur abgeschlossene Antwort des unterstützten Transkriptformats, kein Echo/Thinking-Block; unbekannte/unvollständige Ausgabe scheitert sichtbar. Ein realer Negativtest zu Projekt Orion mit ausschließlich einer Vega-Quelle führte zunächst zu einem falschen Orion-Befund. Die neue deterministische Sperre für explizit beschriftete Bezeichner (`Projekt Orion` usw.) unterbindet genau diesen Fehlertyp vor dem Modellaufruf. Ähnliche Fundstellen sind keine Antwort. Das ist keine allgemeine semantische Validierung oder Halluzinationsgarantie. Andere fiktive Entitäten oder anders formulierte Fragen können weiterhin falsch beantwortet werden.
+
+### Reproduzierbar vorbereiten und prüfen
+
+Auf dem Buildrechner (nicht auf dem Offline-Ziel):
+
+```sh
+python -m pip install pyinstaller==6.22.3 pypdf==7.4.2
+python -m unittest discover -s tests -p test_offline_wizard.py -v
+python packaging/build_offline.py --cache build-resources --out native-result
+python packaging/test_native.py native-result/VirtualUserAI
+```
+
+Linux kann den nativen Integrationstest mit `--block-network` ausführen: unabhängiger Test-Filter für TCP-Verbindungsaufbau und IPv4/v6 Datagram-/Raw-Sockets im gestarteten Prozess, positive Kontrolle, lokaler Testclient außerhalb des Filters. Das prüft den Start, lokale HTTP-Abfragen und tatsächliche Modellinferenz unter dieser Einschränkung; kein vollständiger physischer Air-Gap- oder Browser-Telemetrie-Nachweis. Am Zielnetz weiterhin selbst die Netzwerkverbindung deaktivieren. Die Testmatrix baut und testet native EXE/App/ELF auf den jeweiligen Standard-GitHub-Runnern. Erst bei erfolgreich abgeschlossenem tatsächlichen nativen Test wird ein zeitlich befristetes CI-Testartefakt ohne Nutzerdaten erzeugt. Kein Merge, Release oder Produktivversprechen. Windows-/macOS-Runner sind keine sauberen physischen Offline-Zielrechner; zusätzliche Abnahme auf einem solchen Gerät bleibt sinnvoll.

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import hashlib
 import importlib.util
 import json
 import os
@@ -23,7 +24,86 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from xml.etree import ElementTree
 
-ROOT = Path(__file__).resolve().parents[1]
+def application_root():
+    if not getattr(sys, "frozen", False):
+        return Path(__file__).resolve().parents[1]
+    executable = Path(sys.executable).resolve()
+    # On a Finder-launched .app, user data belongs next to the bundle, not
+    # inside its signed Resources/MacOS directories or a temporary extraction.
+    for parent in executable.parents:
+        if parent.suffix == ".app":
+            return parent.parent
+    return executable.parent
+
+
+ROOT = application_root()
+BUNDLE_MODEL = "Qwen3-0.6B-Q4_K_M.gguf"
+
+
+def clean_cli_answer(stdout, prompt):
+    """Pinned llama.cpp b9717 CLI echoes input despite --no-display-prompt.
+
+    Return only the final answer; fail closed for an incomplete transcript.
+    Also accept a simple-output compatible local CLI (existing contract).
+    """
+    out = stdout.replace("\r\n", "\n").strip()
+    if "Loading model..." in out or "available commands:" in out:
+        marker = "\n> " + prompt + "\n\n"
+        if marker not in out or not re.search(r"\n\[ Prompt: [^\n]+\]\s*Exiting\.\.\.$", out):
+            raise RuntimeError("Unbekanntes CLI-Ausgabeformat")
+        out = out.split(marker, 1)[1]
+        out = re.split(r"\n\[ Prompt: [^\n]+\]\s*Exiting\.\.\.$", out, maxsplit=1)[0].strip()
+    if "[Start thinking]" in out:
+        if "[End thinking]" not in out:
+            raise RuntimeError("Keine abgeschlossene Modellantwort")
+        out = out.split("[End thinking]", 1)[1].strip()
+    if "<think>" in out:
+        if "</think>" not in out:
+            raise RuntimeError("Keine abgeschlossene Modellantwort")
+        out = out.split("</think>", 1)[1].strip()
+    if not out or prompt in out or "[Start thinking]" in out or "[End thinking]" in out:
+        raise RuntimeError("Keine saubere Modellantwort")
+    return out
+
+
+def verify_bundled_pack(pack):
+    manifest_path = pack / "bundle-manifest.json"
+    if not manifest_path.exists():
+        return None  # user-supplied resource mode; no verified bundle claim
+    try:
+        if not contained_file(pack, manifest_path):
+            return False
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if manifest["platform"] != platform_key() or manifest["model"] != BUNDLE_MODEL:
+            return False
+        names = {r["path"] for r in manifest["files"]}
+        cli_rel = f"{platform_key()}/llama/" + ("llama-cli.exe" if os.name == "nt" else "llama-cli")
+        if f"models/{BUNDLE_MODEL}" not in names or cli_rel not in names:
+            return False
+        if len(names) != len(manifest["files"]):
+            return False
+        # All runtime files are included, not just the executable. No extra DLLs
+        # or libraries may silently enter the verified bundled runtime folder.
+        actual = {p.relative_to(pack).as_posix() for p in (pack / platform_key() / "llama").iterdir()}
+        expected = {p for p in names if p.startswith(f"{platform_key()}/llama/")}
+        if actual != expected:
+            return False
+        for row in manifest["files"]:
+            name = row["path"]
+            if not (name == f"models/{BUNDLE_MODEL}" or name.startswith(f"{platform_key()}/llama/")):
+                return False
+            path = pack / name
+            if not contained_file(pack, path) or path.stat().st_size != row["size"]:
+                return False
+            digest = hashlib.sha256()
+            with path.open("rb") as f:
+                for block in iter(lambda: f.read(1024 * 1024), b""):
+                    digest.update(block)
+            if digest.hexdigest() != row["sha256"]:
+                return False
+        return True
+    except (OSError, ValueError, TypeError, KeyError):
+        return False
 DEFAULTS = {"mode": "extract", "model": "", "temperature": 0.1,
             "max_tokens": 256, "context": 4096, "threads": min(os.cpu_count() or 1, 4),
             "sources": 3, "language": "de"}
@@ -196,6 +276,7 @@ class Workspace:
             if not folder.exists():
                 folder.mkdir(parents=True, exist_ok=True)
                 created.append(str(folder))
+        self.bundle_verified = verify_bundled_pack(self.pack)
         if self.config.is_symlink():
             raise RuntimeError("Symbolischer Link bei Einstellungen nicht erlaubt")
         if self.config.exists():
@@ -205,15 +286,19 @@ class Workspace:
             if self.settings["max_tokens"] > self.settings["context"] // 2:
                 raise ValueError("max_tokens überschreitet das Kontextlimit")
         else:
+            if self.bundle_verified is True and self.cli() and BUNDLE_MODEL in self.model_paths():
+                self.settings.update(mode="local", model=BUNDLE_MODEL)
             write_json(self.config, self.settings)
             created.append(str(self.config))
         packages = self.pack / "python-packages"
         if str(packages) not in sys.path:
             # Optional, trusted packages supplied on the installation medium.
             sys.path.append(str(packages))
-        self.log("setup", os=platform_key(), python=platform.python_version(), created=created)
+        self.log("setup", os=platform_key(), python=platform.python_version(), created=created, bundled_pack_verified=self.bundle_verified)
 
     def cli(self):
+        if self.bundle_verified is False:
+            return None
         name = "llama-cli.exe" if os.name == "nt" else "llama-cli"
         candidate = self.pack / platform_key() / "llama" / name
         return candidate if contained_file(self.pack, candidate) and os.access(candidate, os.X_OK) else None
@@ -239,6 +324,8 @@ class Workspace:
                      if contained_file(self.knowledge, p)]
             memory = ram_bytes()
             missing = []
+            if self.bundle_verified is False:
+                missing.append("Mitgeliefertes Ressourcenpaket beschädigt oder falsch zugeordnet; nicht ausführen.")
             if not self.cli():
                 missing.append(f"Lokales llama-cli fehlt: offline-pack/{platform_key()}/llama/")
             if not paths:
@@ -250,7 +337,8 @@ class Workspace:
                      documents=len(files), local_runtime_found=bool(self.cli()),
                      model_count=len(paths), missing=missing)
             return {"os": platform.platform(), "architecture": platform_key(),
-                    "python": platform.python_version(), "cpus": os.cpu_count(),
+                    "python": platform.python_version(), "frozen": bool(getattr(sys, "frozen", False)),
+                    "bundled_pack_verified": self.bundle_verified, "cpus": os.cpu_count(),
                     "ram_gib": round(memory / 2**30, 2) if memory else None,
                     "free_gib": round(shutil.disk_usage(self.data).free / 2**30, 2),
                     "knowledge": str(self.knowledge), "documents": len(files),
@@ -351,6 +439,20 @@ class Workspace:
                 return {"answer": "Keine passenden lokalen Textstellen gefunden. "
                         "Bitte ergänze die Wissensbasis oder formuliere die Frage anders.",
                         "sources": [], "mode": "extract", "warnings": warnings}
+            # A common false-positive case: a query about an explicit named
+            # project returns another project because the category word matches.
+            # This conservative gate handles exact, labelled identifiers only;
+            # it is not a general entity recognizer or hallucination guarantee.
+            labels = re.compile(r"(?i:\b(?:projekt|project|kunde|customer|lieferant|supplier))\s+([A-ZÄÖÜ][\w-]*|[0-9][\w-]*)", re.UNICODE)
+            targets = [m.group(0) for m in labels.finditer(message)]
+            missing_targets = [target for target in targets if not any(
+                re.search(r"(?<![\w-])" + re.escape(target) + r"(?![\w-])", ref["excerpt"], re.I)
+                for ref in refs)]
+            if missing_targets:
+                return {"answer": "Kein lokaler Nachweis für den konkret genannten Gegenstand: "
+                        + ", ".join(missing_targets) + ". Ähnliche Fundstellen sind keine Antwort.",
+                        "sources": refs, "mode": "insufficient", "warnings": warnings +
+                        ["Exakter Bezeichner nicht in den ausgewählten Fundstellen; keine Modellantwort erzeugt."]}
             if self.settings["mode"] == "extract":
                 answer = "Lokale Fundstellen (keine generierte KI-Antwort)."
                 return {"answer": answer, "sources": refs, "mode": "extract", "warnings": warnings}
@@ -370,12 +472,19 @@ class Workspace:
             # shell invocation, downloads or fallback to online services.
             cmd = [str(binary), "-m", str(model), "-n", str(self.settings["max_tokens"]),
                    "-c", str(self.settings["context"]), "-t", str(self.settings["threads"]),
-                   "--temp", str(self.settings["temperature"]), "--offline", "--single-turn",
+                   "--temp", str(self.settings["temperature"]), "-ngl", "0", "--offline", "--single-turn",
                    "--no-display-prompt", "--simple-io", "--no-escape", "--log-disable",
                    "--system-prompt", instruction]
             env = {k: v for k, v in os.environ.items()
                    if not any(term in k.upper() for term in ("TOKEN", "API_KEY", "PROXY", "HF_", "LLAMA_", "OPENAI", "ANTHROPIC"))}
             env["HF_HUB_OFFLINE"] = "1"
+            if getattr(sys, "frozen", False):
+                # PyInstaller changes the process library search path; native
+                # llama.cpp must load its own libraries rather than our Python libs.
+                if "LD_LIBRARY_PATH_ORIG" in env:
+                    env["LD_LIBRARY_PATH"] = env.pop("LD_LIBRARY_PATH_ORIG")
+                else:
+                    env.pop("LD_LIBRARY_PATH", None)
             for name in ("TMPDIR", "TMP", "TEMP", "XDG_CACHE_HOME", "HF_HOME"):
                 env[name] = str(self.scratch)
             prompt_path = None
@@ -386,14 +495,27 @@ class Workspace:
                                                  dir=self.scratch, delete=False) as file:
                     prompt_path = Path(file.name)
                     file.write(prompt)
-                result = subprocess.run(cmd + ["-f", str(prompt_path)],
+                # Override PyInstaller's Windows DLL directory only for the
+                # child launch, then restore it while still under the chat lock.
+                restore_dll = None
+                if os.name == "nt" and getattr(sys, "frozen", False):
+                    buffer = ctypes.create_unicode_buffer(32768)
+                    length = ctypes.windll.kernel32.GetDllDirectoryW(len(buffer), buffer)
+                    restore_dll = buffer.value if length else ""
+                    ctypes.windll.kernel32.SetDllDirectoryW(None)
+                try:
+                    result = subprocess.run(cmd + ["-f", str(prompt_path)],
                                         cwd=binary.parent, env=env, shell=False,
                                         stdin=subprocess.DEVNULL, capture_output=True,
                                         text=True, encoding="utf-8", errors="replace", timeout=180)
+                finally:
+                    if restore_dll is not None:
+                        ctypes.windll.kernel32.SetDllDirectoryW(restore_dll or None)
                 if result.returncode or not result.stdout.strip():
                     raise RuntimeError("Lokale Inferenz fehlgeschlagen")
+                answer = clean_cli_answer(result.stdout, prompt)
                 self.log("local_inference", result="completed", sources=len(refs))
-                return {"answer": result.stdout.strip()[:16000], "sources": refs,
+                return {"answer": answer[:16000], "sources": refs,
                         "mode": "local", "warnings": warnings + ["KI-Antwort anhand der Fundstellen prüfen."]}
             except (OSError, subprocess.TimeoutExpired, RuntimeError) as exc:
                 self.log("local_inference", result="failed", error_type=type(exc).__name__)
@@ -482,10 +604,14 @@ def main():
         parser.error("Python >= 3.9 oder portable Python-Runtime erforderlich.")
     workspace = Workspace()
     if args.check:
-        print(json.dumps(workspace.status(), ensure_ascii=False, indent=2))
+        status = workspace.status()
+        write_json(workspace.logs / "check.json", status)
+        if sys.stdout is not None:
+            print(json.dumps(status, ensure_ascii=False, indent=2))
         return
     server, url = make_server(workspace)
-    print("Virtual User AI — nur auf diesem Computer:", url, flush=True)
+    if sys.stdout is not None:
+        print("Virtual User AI — nur auf diesem Computer:", url, flush=True)
     if not args.no_browser:
         webbrowser.open(url)
     try:

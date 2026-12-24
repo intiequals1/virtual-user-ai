@@ -126,6 +126,52 @@ class OfflineWizardTest(unittest.TestCase):
         thread.join(timeout=3)
         self.assertFalse(thread.is_alive())
 
+    def test_near_match_named_object_abstains(self):
+        w = self.w
+        (w.knowledge / "vega.txt").write_text("Projekt Vega hat die Freigabe offen.", encoding="utf-8")
+        w.chat("/set mode local")
+        with patch.object(wizard.subprocess, "run", side_effect=AssertionError("must not invoke")):
+            a = w.chat("Was ist der Status für Projekt Orion?")
+        self.assertEqual(a["mode"], "insufficient")
+        self.assertIn("Projekt Orion", a["answer"])
+        self.assertNotIn("Freigabe", a["answer"])
+        self.assertTrue(a["sources"])  # related, not answer evidence
+        self.assertNotEqual(w.chat("Projekt Vega?")["mode"], "insufficient")
+
+    def test_native_cli_transcript_and_incomplete_thought(self):
+        prompt = '{"question":"Testfrage","references":[]}'
+        raw = ("Loading model...\nbuild      : b9717\navailable commands:\n\n> " + prompt
+               + "\n\n[Start thinking]\nnot an answer\n[End thinking]\n\n450 Euro [Q1]\n\n[ Prompt: 1.0 t/s | Generation: 1.0 t/s ]\n\nExiting...\n")
+        self.assertEqual(wizard.clean_cli_answer(raw, prompt), "450 Euro [Q1]")
+        with self.assertRaises(RuntimeError):
+            wizard.clean_cli_answer(raw.replace("[End thinking]", ""), prompt)
+        with self.assertRaises(RuntimeError):
+            wizard.clean_cli_answer(raw.replace("Exiting...", ""), prompt)
+        with self.assertRaises(RuntimeError):
+            wizard.clean_cli_answer(prompt, prompt)
+
+    def test_bundled_pack_integrity_and_tamper(self):
+        w = self.w
+        cli = w.pack / wizard.platform_key() / "llama" / ("llama-cli.exe" if os.name == "nt" else "llama-cli")
+        cli.write_bytes(b"mock runtime"); cli.chmod(0o700)
+        model = w.pack / "models" / wizard.BUNDLE_MODEL
+        model.write_bytes(b"GGUF mock")
+        files = [{"path":p.relative_to(w.pack).as_posix(), "size":p.stat().st_size,
+                  "sha256":wizard.hashlib.sha256(p.read_bytes()).hexdigest()} for p in (cli,model)]
+        (w.pack / "bundle-manifest.json").write_text(json.dumps({"platform":wizard.platform_key(),
+                     "model":wizard.BUNDLE_MODEL,"files":files}),encoding="utf-8")
+        self.assertTrue(wizard.verify_bundled_pack(w.pack))
+        # The existing settings are preserved. A pristine first start uses the verified preset.
+        w.config.unlink()
+        first = wizard.Workspace(w.base)
+        self.assertEqual(first.settings["model"], wizard.BUNDLE_MODEL)
+        self.assertEqual(first.settings["mode"], "local")
+        cli.write_bytes(b"tamper")
+        damaged = wizard.Workspace(w.base)
+        self.assertFalse(damaged.bundle_verified)
+        self.assertIsNone(damaged.cli())
+        self.assertTrue(damaged.status()["missing"])
+
     def test_docx_and_html_no_script(self):
         w = self.w
         with wizard.zipfile.ZipFile(w.knowledge / "note.docx", "w") as archive:

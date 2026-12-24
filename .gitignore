@@ -8,3 +8,7 @@ __pycache__/
 # Local-only resources, knowledge, model files and diagnostics
 offline-data/
 offline-pack/
+build-resources/
+native-result/
+artifacts/
+*.gguf
