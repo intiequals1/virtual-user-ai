@@ -23,6 +23,31 @@ class OfflineWizardTest(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.w = wizard.Workspace(Path(self.temp.name))
 
+    def test_windows_runtime_archive_with_pinned_upstream_licence(self):
+        path = Path(__file__).resolve().parents[1] / "packaging" / "build_offline.py"
+        spec = importlib.util.spec_from_file_location("offline_builder", path)
+        builder = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(builder)
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            archive = root / "win.zip"
+            with wizard.zipfile.ZipFile(archive, "w") as file:
+                file.writestr("llama-cli.exe", b"fixture")
+                file.writestr("ggml.dll", b"fixture")
+                file.writestr("unused.exe", b"fixture")
+            output = root / "runtime"
+            output.mkdir()
+            builder.copy_runtime(archive, output, "llama-cli.exe")
+            self.assertEqual({p.name for p in output.iterdir()}, {"llama-cli.exe", "ggml.dll", "LICENSE"})
+            self.assertEqual(builder.digest(output / "LICENSE"),
+                             "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d")
+            missing = root / "missing.zip"
+            with wizard.zipfile.ZipFile(missing, "w") as file:
+                file.writestr("ggml.dll", b"fixture")
+            (root / "second").mkdir()
+            with self.assertRaisesRegex(ValueError, "executable missing"):
+                builder.copy_runtime(missing, root / "second", "llama-cli.exe")
+
     def test_setup_repeat_and_log(self):
         w = self.w
         for folder in (w.knowledge, w.models, w.logs, w.scratch, w.pack):

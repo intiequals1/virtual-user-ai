@@ -68,8 +68,15 @@ def copy_runtime(archive, target, cli_name):
             for m in t.getmembers():
                 if (m.isfile() or m.issym() or m.islnk()) and wanted(PurePosixPath(m.name).name):
                     put(m.name,t.extractfile(m))
-    if cli_name not in copied or not any(n.lower().startswith('license') for n in copied):
-        raise ValueError('Runtime executable or licence missing')
+    if cli_name not in copied:
+        raise ValueError('Runtime executable missing')
+    if not any(n.lower().startswith('license') for n in copied):
+        # The official b9717 Windows ZIP has no LICENSE entry. Include the
+        # exact upstream release MIT text, verified against the Linux archive.
+        license_file = ROOT / 'packaging' / 'licenses' / 'llama.cpp-b9717-MIT.txt'
+        if digest(license_file) != '94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d':
+            raise ValueError('Pinned upstream runtime licence mismatch')
+        shutil.copyfile(license_file, target / 'LICENSE')
 
 
 def licence_copies(target):
