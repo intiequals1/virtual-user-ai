@@ -74,9 +74,12 @@ def copy_runtime(archive, target, cli_name):
         # The official b9717 Windows ZIP has no LICENSE entry. Include the
         # exact upstream release MIT text, verified against the Linux archive.
         license_file = ROOT / 'packaging' / 'licenses' / 'llama.cpp-b9717-MIT.txt'
-        if digest(license_file) != '94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d':
+        # Windows checkouts may use CRLF. Normalize only line endings, then
+        # verify exact canonical upstream bytes and write those bytes.
+        license_bytes = license_file.read_bytes().replace(b'\r\n', b'\n')
+        if hashlib.sha256(license_bytes).hexdigest() != '94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d':
             raise ValueError('Pinned upstream runtime licence mismatch')
-        shutil.copyfile(license_file, target / 'LICENSE')
+        (target / 'LICENSE').write_bytes(license_bytes)
 
 
 def licence_copies(target):
