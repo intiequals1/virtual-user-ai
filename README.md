@@ -94,3 +94,9 @@ Safety boundary:
 3. replace placeholders with concrete implementations incrementally
 4. keep continuous documentation synchronized with every import batch
 5. preserve core-vs-adapter separation and avoid architecture expansion beyond v1
+
+## Offline installation wizard (review draft)
+
+Windows, macOS and Linux launchers provide a local setup and a chat with document grounding. See [Offline-Wizard](docs/offline-wizard.md) for the OS/resource checks, offline package layout, local settings, limitations and acceptance tests. The external meeting adapters remain separate; this entry point does not join any meetings. Real model inference requires a pre-supplied local llama.cpp binary and GGUF model.
+
+Native portable test packaging (24.12.2026): the new build-only pipeline creates OS-specific Windows x64 EXE, macOS Apple Silicon app and Linux x64 executable distributions with pinned local CPU inference resources and an Apache-2.0 test model. The complete package must remain together; no target download or system Python is required. Actual platform CI and local model test results, not the package name, determine readiness. See the [native package section](docs/offline-wizard.md#native-portable-testpakete--24122026).

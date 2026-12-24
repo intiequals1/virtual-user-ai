@@ -1,0 +1,2 @@
+# Preserve exact pinned upstream license bytes in every checkout.
+packaging/licenses/* -text
