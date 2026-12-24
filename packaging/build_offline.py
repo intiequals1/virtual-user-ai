@@ -121,8 +121,8 @@ def main():
     licence_copies(release/'licenses')
     shutil.copyfile(ROOT/'LICENSE',release/'licenses'/'VirtualUserAI-MIT.txt')
     (release/'licenses'/'build-dependencies.txt').write_text(subprocess.check_output([sys.executable,'-m','pip','freeze'],text=True),encoding='utf-8')
-    download(f'{HF}/README.md',release/'licenses'/'Qwen3-model-card.md')
-    download('https://www.apache.org/licenses/LICENSE-2.0.txt',release/'licenses'/'Qwen3-Apache-2.0.txt')
+    for name in ('Qwen3-model-card.md','Qwen3-Apache-2.0.txt'):
+        shutil.copyfile(ROOT/'packaging'/'licenses'/name,release/'licenses'/name)
     shutil.copyfile(ROOT/'docs'/'offline-wizard.md',release/'OFFLINE-WIZARD.md')
     (release/'START-HIER.txt').write_text('Virtual User AI – Offline-Testpaket\n\nOrdner vollständig entpacken und schreibbar halten.\nWindows: VirtualUserAI.exe doppelklicken. macOS: VirtualUserAI.app öffnen. Linux: VirtualUserAI ausführen.\nKeine Installation, keine Ziel-PC-Downloads; vor dem Offline-Test Netzwerk deaktivieren. Systembrowser zeigt den lokalen Chat (127.0.0.1).\nDie Wissensbasis entsteht unter offline-data/knowledge, Konfiguration und Prüfprotokolle unter offline-data.\nMitgeliefertes Qwen3-0.6B-Testmodell ist klein und keine Garantie korrekter Antworten. Andere geprüfte GGUF-Dateien können ergänzt werden.\nProjektcode, Modell, Laufzeit und Abhängigkeiten siehe OFFLINE-WIZARD.md und licenses. Plattform-/CPU-Kompatibilität und gegebenenfalls Gatekeeper/SmartScreen beachten; kein Signatur-/Notarisierungsversprechen.\n',encoding='utf-8')
     print(release,flush=True)
