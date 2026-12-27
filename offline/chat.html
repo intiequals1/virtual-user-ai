@@ -7,15 +7,21 @@
 main{max-width:980px;margin:auto;padding:1.2rem}section{background:white;border:1px solid #bdc9d7;border-radius:12px;padding:1rem;margin:1rem 0}
 h1{font-size:1.65rem;margin:0}h2{font-size:1.2rem;margin:.15rem 0 .75rem}.status{background:#e8f4ec;padding:.6rem;border-radius:6px;color:#163f29;font-weight:600}
 button,input,textarea,select{font:inherit;padding:.65rem;border:1px solid #63758a;border-radius:6px;color:inherit;background:white}
-button{cursor:pointer;background:#183c70;color:white}button:disabled{opacity:.55;cursor:wait}button.secondary{color:#19385c;background:#eef3f8}button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid #af5b0d;outline-offset:2px}
+button{cursor:pointer;background:#183c70;color:white}button:disabled{opacity:.55;cursor:wait}button.secondary{color:#19385c;background:#eef3f8}a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid #af5b0d;outline-offset:2px}
 textarea{width:100%;min-height:84px;resize:vertical}pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.45;font:inherit}
 #messages{min-height:8rem;max-height:52vh;overflow:auto;display:flex;flex-direction:column;gap:.7rem}.bubble{padding:.75rem;border-radius:10px;background:#eef2f8;white-space:pre-wrap;overflow-wrap:anywhere}
 .user{background:#dae8f8;align-self:flex-end}.src{font-size:.92rem;margin:.5rem 0 0;padding:.6rem;border-left:3px solid #47729f;background:#fff;white-space:pre-wrap;overflow-wrap:anywhere}
 label{display:block;font-weight:600}select,input{width:100%}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:.8rem}small{color:#41526a}.actions{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.7rem}
+ .rights{background:#fff8e4;color:#49370c;border:1px solid #a68a45;border-left:4px solid #a27920;border-radius:6px;padding:.7rem;margin:.5rem 0 1rem}.rights p{margin:.35rem 0}.rights a{color:#19385c}
 </style></head>
 <body><main><h1>Virtual User AI · Offline-Wizard</h1>
 <p class="status">Lokaler Modus. Keine Meeting-Teilnahme, Cloud-API oder automatische Internet-Downloads.</p>
-<section><h2>1. Systemprüfung und Wissensbasis</h2><div id="state" role="status">Wird geprüft…</div>
+<section><h2>1. Systemprüfung und Wissensbasis</h2>
+<aside id="nutzungsrechte" class="rights" aria-labelledby="rechte-titel"><h3 id="rechte-titel">Hinweis zu Nutzungsrechten (UrhG, Österreich)</h3>
+<p>Verwende nur Dokumente, die du rechtmäßig nutzen und für diesen Zweck verarbeiten darfst. § 42 UrhG (Privat-/Eigengebrauch) erlaubt nicht automatisch die gewerbliche Nutzung.</p>
+<p>§ 42h Abs. 6 UrhG (Text- und Data-Mining) setzt rechtmäßigen Zugang und das Fehlen eines wirksamen Nutzungsvorbehalts voraus. Kopien dürfen nur so lange aufbewahrt werden, wie dies für die Datenauswertung und Informationsgewinnung nötig ist. Ob die Ausnahme im Einzelfall greift, muss geprüft werden.</p>
+<p>Offline bedeutet nicht automatisch erlaubt. Keinen Kopierschutz umgehen. Im Zweifel Lizenz oder Rechteinhaber prüfen. Auch für die Weitergabe von Textfundstellen sind Nutzungsrechte zu beachten.</p>
+<p><small>Rechtsgrundlagen: RIS, UrhG §§ 42 und 42h (ris.bka.gv.at; bei Bedarf unabhängig online nachschlagen). Allgemeiner Hinweis, keine Rechtsberatung. Stand: 27.12.2026.</small></p></aside><div id="state" role="status">Wird geprüft…</div>
 <pre id="details"></pre><p>Lege Dokumente im angezeigten Wissensbasis-Ordner ab. Die Suche liest die Dateien bei jeder Frage neu. Textfundstellen sind keine Modellantwort.</p>
 <div class="actions"><button id="refresh" class="secondary">Neu prüfen</button><button id="stop" class="secondary">Sitzung beenden</button></div></section>
 <section><h2>2. Parametereinstellungen im Chat</h2><form id="settings"><div class="grid">
@@ -28,7 +34,7 @@ label{display:block;font-weight:600}select,input{width:100%}.grid{display:grid;g
 <label>CPU-Threads<input id="threads" type="number" min="1"></label>
 <label>Fundstellen<input id="sources" type="number" min="1" max="5"></label>
 </div><div class="actions"><button>Speichern</button></div></form><p><small>Alternativ per Chatbefehl: <code>/set temperature 0.2</code> oder <code>/help</code>.</small></p></section>
-<section><h2>3. Lokaler Chat</h2><div id="messages" role="log" aria-live="polite"></div><form id="chat"><label for="message">Frage oder Befehl</label><textarea id="message" maxlength="5000" required placeholder="Was steht in meinen Dokumenten über …?"></textarea><div class="actions"><button id="send">Nachricht senden</button></div></form></section></main>
+<section><h2>3. Lokaler Chat</h2><div id="messages" role="log" aria-live="polite"></div><form id="chat"><label for="message">Frage oder Befehl</label><p id="chat-rights"><small>Nur rechtmäßig nutzbare Dokumente und zulässige Verarbeitung; <a href="#nutzungsrechte">Hinweis zu § 42 und § 42h UrhG</a> beachten.</small></p><textarea id="message" aria-describedby="chat-rights" maxlength="5000" required placeholder="Was steht in meinen Dokumenten über …?"></textarea><div class="actions"><button id="send">Nachricht senden</button></div></form></section></main>
 <script>
 const initialToken="__SESSION_TOKEN__", el=id=>document.getElementById(id);
 if(initialToken)sessionStorage.setItem("vuaSession",initialToken);

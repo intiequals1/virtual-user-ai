@@ -128,6 +128,14 @@ class OfflineWizardTest(unittest.TestCase):
         with client.open(url) as response:
             html = response.read().decode()
             self.assertIn("Offline-Wizard", html)
+            self.assertIn('id="nutzungsrechte"', html)
+            self.assertIn("§ 42 UrhG", html)
+            self.assertIn("§ 42h Abs. 6 UrhG", html)
+            self.assertIn("Keinen Kopierschutz umgehen", html)
+            self.assertIn('href="#nutzungsrechte"', html)
+            self.assertIn('aria-describedby="chat-rights"', html)
+            self.assertLess(html.index('id="nutzungsrechte"'), html.index("Lege Dokumente"))
+            self.assertNotRegex(html, r'(?:href|src)="https?://')
             self.assertIn(token, html)
         with client.open(base + "/") as response:
             self.assertNotIn(token, response.read().decode())
